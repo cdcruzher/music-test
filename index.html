@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laboratorio de Acústica y Teoría Musical</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;600&display=swap');
+        
+        body {
+            font-family: 'Fira Code', monospace;
+            background-color: #050505;
+            color: #00ff41;
+        }
+
+        /* Scanline effect */
+        body::before {
+            content: " ";
+            display: block;
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 2;
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+        }
+
+        .crt {
+            animation: textShadow 1.6s infinite;
+        }
+
+        @keyframes textShadow {
+            0% { text-shadow: 0.4389924193300864px 0 1px rgba(0,30,255,0.5), -0.4389924193300864px 0 1px rgba(255,0,80,0.3), 0 0 3px; }
+            5% { text-shadow: 2.7928974010788217px 0 1px rgba(0,30,255,0.5), -2.7928974010788217px 0 1px rgba(255,0,80,0.3), 0 0 3px; }
+            100% { text-shadow: 0.4389924193300864px 0 1px rgba(0,30,255,0.5), -0.4389924193300864px 0 1px rgba(255,0,80,0.3), 0 0 3px; }
+        }
+
+        .glitch-hover:hover, .node-active {
+            background-color: #00ff41;
+            color: #050505;
+            cursor: pointer;
+            text-shadow: none !important;
+        }
+
+        .panel-border {
+            border: 1px solid #00ff41;
+            box-shadow: inset 0 0 10px rgba(0, 255, 65, 0.1);
+        }
+
+        canvas {
+            image-rendering: pixelated;
+        }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #050505; border-left: 1px solid #00ff41; }
+        ::-webkit-scrollbar-thumb { background: #00ff41; }
+    </style>
+</head>
+<body class="h-[100dvh] w-full flex flex-col overflow-hidden text-sm crt">
+
+    <!-- Header / Telemetry -->
+    <header class="p-4 border-b border-[#00ff41] flex flex-wrap gap-2 justify-between items-center bg-[#0a0a0a] z-10 relative">
+        <div class="flex items-center space-x-4">
+            <div class="h-4 w-4 bg-[#00ff41] animate-pulse shrink-0"></div>
+            <div>
+                <h1 class="text-xl font-bold tracking-widest uppercase truncate max-w-[250px] sm:max-w-none">Teoría Musical Aplicada</h1>
+                <p class="text-xs opacity-70">Profesor: Carlos David | Módulo Interactivo</p>
+            </div>
+        </div>
+        <div class="text-right text-xs w-full sm:w-auto mt-2 sm:mt-0">
+            <p>ESTADO: <span id="global-status" class="text-green-300 font-bold uppercase animate-pulse">ACTIVO / PENDIENTE</span></p>
+            <p>PROGRESO GLOBAL: <span id="global-score" class="text-[#00ff41] font-mono">0%</span></p>
+            <p id="clock" class="opacity-70 mt-1">00:00:00</p>
+        </div>
+    </header>
+
+    <div class="flex flex-col md:flex-row flex-1 overflow-hidden z-10 relative">
+        <!-- Sidebar - Secuenciador de Nodos -->
+        <aside class="w-auto md:w-1/3 lg:w-1/4 panel-border overflow-y-auto bg-[#0a0a0a] mx-2 mt-2 md:mb-2 flex flex-col flex-shrink-0 max-h-48 md:max-h-none">
+            <div class="p-3 border-b border-[#00ff41] bg-[#00ff41] text-[#050505] font-bold uppercase tracking-wider sticky top-0 z-20">
+                Temario del Curso
+            </div>
+            <div id="node-list" class="flex-1 flex flex-col">
+                <!-- Nodos inyectados vía JS -->
+            </div>
+            <div class="p-4 text-xs border-t border-[#00ff41] opacity-70 mt-auto">
+                <p>>_ Requisitos: Lógica básica</p>
+                <p>>_ Requisitos: Análisis auditivo</p>
+            </div>
+        </aside>
+
+        <!-- Main Content - Estación de Trabajo -->
+        <main class="flex-1 p-2 flex flex-col overflow-y-auto overflow-x-hidden relative">
+            
+            <!-- Information Panel -->
+            <div class="panel-border bg-[#0a0a0a] p-4 md:p-6 mb-2 flex-shrink-0">
+                <h2 id="current-node-id" class="text-xs opacity-70 mb-1">>_ CARGANDO MÓDULO...</h2>
+                <h3 id="current-node-title" class="text-xl md:text-2xl font-bold mb-4 uppercase text-[#00ff41]">&nbsp;</h3>
+                <p id="current-node-desc" class="mb-4 leading-relaxed opacity-90">&nbsp;</p>
+                
+                <div id="node-expanded-data" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 text-xs">
+                    <div class="border border-[#00ff41] border-opacity-30 p-3 bg-black bg-opacity-50">
+                        <span class="text-[#00ff41] font-bold block mb-2">>_ TEORÍA (75m)</span>
+                        <ul id="node-inyeccion" class="list-[square] list-inside opacity-80 space-y-1"></ul>
+                    </div>
+                    <div class="border border-[#00ff41] border-opacity-30 p-3 bg-black bg-opacity-50">
+                        <span class="text-[#00ff41] font-bold block mb-2">>_ PRÁCTICA (45m)</span>
+                        <ul id="node-sintesis" class="list-[square] list-inside opacity-80 space-y-1"></ul>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs border-t border-[#00ff41] pt-4 border-dashed mt-4">
+                    <div>
+                        <span class="opacity-50">DURACIÓN CLASE:</span> 120 min<br>
+                        <span class="opacity-50">ESTRUCTURA:</span> 75m Teoría / 45m Práctica
+                    </div>
+                    <div>
+                        <span class="opacity-50">OBJETIVO:</span> Dominio de los fundamentos acústicos y musicales
+                    </div>
+                </div>
+                
+                <div class="flex flex-col sm:flex-row gap-2 mt-4">
+                    <button id="btn-eval" class="flex-1 border border-[#00ff41] bg-[#00ff41] bg-opacity-10 py-3 text-center hover:bg-[#00ff41] hover:text-[#050505] transition-colors font-bold cursor-pointer">
+                        >_ INICIAR EVALUACIÓN DEL MÓDULO
+                    </button>
+                    <button id="btn-simulate" class="sm:w-1/3 border border-[#00ff41] bg-transparent py-3 text-center hover:bg-[#00ff41] hover:text-[#050505] transition-colors font-bold cursor-pointer text-xs">
+                        [ AUTO-COMPLETAR ]
+                    </button>
+                </div>
+            </div>
+
+            <!-- Laboratory / Visualizer Panel -->
+            <div class="panel-border bg-[#0a0a0a] flex-1 flex flex-col relative flex-shrink-0 min-h-[500px] md:min-h-[400px]">
+                <div class="p-2 border-b border-[#00ff41] flex justify-between text-xs flex-shrink-0">
+                    <span>>_ OSCILOSCOPIO Y VISUALIZADOR</span>
+                    <span id="freq-display" class="animate-pulse">0.00 Hz</span>
+                </div>
+                
+                <!-- Canvas Oscilloscope -->
+                <canvas id="oscilloscope" class="w-full h-48 bg-black border-b border-[#00ff41] border-dashed flex-shrink-0"></canvas>
+                
+                <!-- Control Interface -->
+                <div class="p-4 md:p-6 flex-1 flex flex-col justify-center items-center flex-shrink-0">
+                    
+                    <div id="audio-controls" class="w-full max-w-md hidden flex-col items-center">
+                        <p class="text-xs mb-4 text-center opacity-70">CONTROL DE FRECUENCIA BASE (NOTA TÓNICA)</p>
+                        
+                        <input type="range" id="freq-slider" min="110" max="880" value="440" class="w-full mb-6 cursor-pointer accent-[#00ff41]">
+                        
+                        <div class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 w-full">
+                            <button id="btn-play" class="flex-1 w-full h-12 border border-[#00ff41] glitch-hover font-bold transition-all flex items-center justify-center text-center">
+                                [ REPRODUCIR SONIDO ]
+                            </button>
+                            <select id="waveform" class="flex-1 w-full h-12 bg-black border border-[#00ff41] text-[#00ff41] px-4 font-mono outline-none cursor-pointer appearance-none text-center sm:text-left">
+                                <option value="sine">Senoidal (Onda Pura)</option>
+                                <option value="square">Cuadrada (Impares)</option>
+                                <option value="sawtooth">Sierra (Todos)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="init-overlay" class="text-center px-4 w-full">
+                        <button id="btn-init-audio" class="border-2 border-[#00ff41] px-4 sm:px-8 py-4 glitch-hover font-bold text-base sm:text-lg animate-pulse w-full">
+                            INICIALIZAR MOTOR DE AUDIO
+                        </button>
+                        <p class="text-xs mt-4 opacity-50">Haz clic para habilitar el sonido en tu navegador</p>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Quiz Overlay -->
+            <div id="quiz-overlay" class="absolute inset-2 bg-[#050505] panel-border z-30 hidden flex-col p-6 overflow-y-auto">
+                <div class="border-b border-[#00ff41] pb-2 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center shrink-0 gap-4">
+                    <h3 class="text-xl font-bold uppercase">>_ EVALUACIÓN: <span id="quiz-node-title" class="text-[#00ff41]"></span></h3>
+                    <div class="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
+                        <span class="text-sm font-mono bg-[#00ff41] text-black px-2 py-1 shrink-0">Pregunta <span id="quiz-progress">1/10</span></span>
+                        <button id="btn-quiz-close" class="border border-red-500 text-red-500 hover:bg-red-500 hover:text-black px-3 py-1 font-bold transition-colors text-xs shrink-0 cursor-pointer">
+                            [X] SALIR
+                        </button>
+                    </div>
+                </div>
+                <div id="quiz-content" class="flex-1 flex flex-col justify-center max-w-3xl mx-auto w-full mt-4 sm:mt-0">
+                    <p id="quiz-question" class="text-lg md:text-xl mb-8 leading-relaxed font-bold"></p>
+                    <div id="quiz-options" class="flex flex-col space-y-4">
+                        <!-- Options injected here via JS -->
+                    </div>
+                    <div id="quiz-feedback" class="mt-6 p-4 hidden border border-dashed text-left transition-all duration-300"></div>
+                </div>
+                <div class="mt-6 pt-4 border-t border-[#00ff41] flex flex-col sm:flex-row justify-between items-center space-y-4 sm:space-y-0 shrink-0">
+                    <span id="quiz-current-score" class="opacity-50 font-mono">PUNTUACIÓN ACTUAL: 0%</span>
+                    <button id="btn-quiz-next" class="border border-[#00ff41] px-8 py-3 glitch-hover font-bold hidden transition-all">
+                        [ CONTINUAR ]
+                    </button>
+                </div>
+            </div>
+
+            <!-- Global Modal -->
+            <div id="global-modal" class="absolute inset-0 bg-black bg-opacity-90 z-50 hidden flex-col justify-center items-center p-6">
+                <div class="panel-border bg-[#0a0a0a] p-8 max-w-lg w-full text-center shadow-[0_0_20px_rgba(0,255,65,0.2)]">
+                    <h2 id="modal-title" class="text-2xl font-bold mb-4 uppercase"></h2>
+                    <p id="modal-desc" class="mb-8 opacity-80 leading-relaxed font-mono text-sm"></p>
+                    <button id="btn-close-modal" class="border border-[#00ff41] px-8 py-3 glitch-hover font-bold w-full transition-colors cursor-pointer">
+                        [ CERRAR MENSAJE ]
+                    </button>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        // Estructura de datos con terminología musical estándar y retroalimentación teórica
+        const genomaMusical = [
+            {
+                id: "01",
+                titulo: "FUNDAMENTOS DEL SONIDO",
+                descripcion: "Física de ondas, series armónicas y acústica básica. Comprensión de la frecuencia fundamental (tónica) como base de la música.",
+                inyeccion: ["Espectro de sonido y formas de onda", "Acústica y relación matemática", "Identificación de la nota Tónica"],
+                sintesis: ["Aislamiento de la frecuencia base", "Análisis visual de los armónicos"],
+                freqConfig: { base: 220, type: 'sine' }
+            },
+            {
+                id: "02",
+                titulo: "INTERVALOS Y TENSIÓN",
+                descripcion: "Medición de distancias entre notas (intervalos), manejo de la tensión (disonancia) y resolución hacia la estabilidad (consonancia).",
+                inyeccion: ["Proporciones matemáticas de los intervalos", "El tritono y la disonancia", "Concepto de resolución armónica"],
+                sintesis: ["Medir la tensión interválica", "Resolver enlaces disonantes a consonantes"],
+                freqConfig: { base: 329.63, type: 'sine' } 
+            },
+            {
+                id: "03",
+                titulo: "ESCALAS Y MODOS",
+                descripcion: "Construcción de escalas musicales y determinación de la tonalidad o modo. Diferencias entre escalas mayores y menores.",
+                inyeccion: ["Estructura de la escala diatónica", "Los modos griegos (Dórico, Lidio, etc.)", "Centro tonal y gravedad musical"],
+                sintesis: ["Construir diferentes modos sobre una nota", "Cambiar de una tonalidad menor a mayor"],
+                freqConfig: { base: 440, type: 'sawtooth' }
+            },
+            {
+                id: "04",
+                titulo: "CONSTRUCCIÓN DE ACORDES",
+                descripcion: "Arquitectura armónica. Cómo se superponen las notas para crear acordes (tríadas y tétradas) y su nivel de densidad/tensión.",
+                inyeccion: ["Acordes de 3 notas (tríadas) y 4 notas (tétradas)", "Disonancia e intervalos cerrados (clusters)", "Fuerzas de atracción en los acordes"],
+                sintesis: ["Crear acordes a partir de una melodía", "Analizar la tensión de un acorde"],
+                freqConfig: { base: 261.63, type: 'square' }
+            },
+            {
+                id: "05",
+                titulo: "MÉTRICA Y RITMO",
+                descripcion: "Compases, polirritmias y el manejo del tiempo musical (Tempo). Comprensión de las subdivisiones rítmicas.",
+                inyeccion: ["Subdivisión del pulso (corcheas, semicorcheas)", "Polirritmias (ej. tocar ritmos distintos a la vez)", "El Tempo (BPM)"],
+                sintesis: ["Practicar una polirritmia de 3 contra 4", "Sincronizar compases irregulares"],
+                freqConfig: { base: 110, type: 'square' }
+            },
+            {
+                id: "06",
+                titulo: "MODULACIÓN Y CROMATISMO",
+                descripcion: "Técnicas para cambiar de tonalidad durante una canción (modulación), uso de notas fuera de la escala (cromatismo) e intercambio modal.",
+                inyeccion: ["Intercambio de acordes entre escalas", "Uso del cromatismo para generar movimiento", "Modulación a otras tonalidades"],
+                sintesis: ["Modular a un tono lejano de forma suave", "Utilizar acordes pivote"],
+                freqConfig: { base: 415.30, type: 'sawtooth' }
+            },
+            {
+                id: "07",
+                titulo: "COMPOSICIÓN Y ARREGLO",
+                descripcion: "Desarrollo de motivos musicales y estructuración de una pieza completa. Aplicación integral de los conocimientos previos.",
+                inyeccion: ["Estructura formal de una canción (ej. A-B-A)", "Desarrollo y variación de motivos musicales", "Técnicas de composición lógicas"],
+                sintesis: ["Ensamblar una estructura musical completa", "Equilibrar la tensión y relajación general"],
+                freqConfig: { base: 880, type: 'sine' }
+            }
+        ];
+
+        // State Management
+        let audioContext = null;
+        let oscillator = null;
+        let analyser = null;
+        let gainNode = null;
+        let isPlaying = false;
+        let animationId;
+        let currentNodeIndex = 0;
+        let typingInterval = null;
+
+        // --- SISTEMA DE EVALUACIÓN CON EXPLICACIÓN TÉCNICA INCORPORADA ---
+        const evaluacionData = {
+            "01": [
+                { q: "¿Qué representa la frecuencia fundamental de un sonido?", o: ["Su volumen máximo", "La nota principal o tónica", "Su nivel de distorsión", "Su silencio"], c: 1, e: "La frecuencia fundamental es la frecuencia de oscilación más baja de una onda sonora compleja; su medida determina el tono musical que percibe el oído humano." },
+                { q: "¿Qué elemento físico determina el 'timbre' de un instrumento musical?", o: ["Su espectro armónico y envolvente", "La fuerza con la que se toca", "Su frecuencia más grave", "El eco del cuarto"], c: 0, e: "El timbre es el 'color' del sonido, definido por la intensidad y presencia de sus armónicos naturales, sumado a cómo cambia su volumen en el tiempo (envolvente)." },
+                { q: "La serie armónica natural multiplica la frecuencia base por proporciones:", o: ["Logarítmicas", "Enteras (x1, x2, x3...)", "Inexactas", "Inversas"], c: 1, e: "Acústicamente, los armónicos superiores son resonancias naturales que ocurren en proporciones o múltiplos enteros perfectos respecto a la frecuencia fundamental." },
+                { q: "Si la frecuencia fundamental es de 110Hz, su primer armónico superior (la octava) es:", o: ["55Hz", "220Hz", "110Hz", "330Hz"], c: 1, e: "La octava superior siempre tiene una relación exacta de 2:1, por lo que multiplicamos la frecuencia fundamental por dos." },
+                { q: "Una onda 'Senoidal' o pura se caracteriza por:", o: ["Tener solo armónicos impares", "Tener todos los armónicos", "No tener armónicos adicionales (solo la fundamental)", "Ser ruido blanco"], c: 2, e: "Físicamente, la onda senoidal es la oscilación pura más simple que existe; carece por completo de armónicos superiores en su espectro de frecuencia." },
+                { q: "¿Cómo se llama al análisis matemático de las frecuencias que componen un sonido complejo?", o: ["Espectro de Fourier", "Medición de tempo", "Análisis polirrítmico", "Cálculo de ganancia"], c: 0, e: "La transformada de Fourier es la operación matemática que nos permite desarticular una onda compleja en todas las frecuencias senoidales puras que la componen." },
+                { q: "Un sonido con muchos armónicos agudos suele ser percibido por el oído como:", o: ["Suave y opaco", "Brillante y definido", "Silencioso", "Muy grave"], c: 1, e: "Las frecuencias altas (agudas) en el espectro superior enriquecen el tono armónicamente, aportando claridad, brillo y 'presencia' cortante al sonido." },
+                { q: "¿Cuál es la unidad de medida utilizada para la frecuencia del sonido?", o: ["Decibelios (dB)", "Hercios (Hz)", "Milisegundos (ms)", "BPM"], c: 1, e: "El Hercio (Hz) es la unidad estándar de la física que mide la cantidad de ciclos (oscilaciones u ondas completas) por segundo." },
+                { q: "En un instrumento de cuerda, la longitud de la cuerda y el tono que produce tienen una relación:", o: ["Directa (más larga = más aguda)", "Aleatoria", "Inversamente proporcional (más larga = más grave)", "No están relacionadas"], c: 2, e: "A mayor longitud de una cuerda oscilante, la onda tarda más en completarse, lo que reduce la cantidad de ciclos por segundo y produce un tono más grave." },
+                { q: "¿Qué forma de onda sintética está formada únicamente por la suma de sus armónicos impares?", o: ["Diente de sierra", "Cuadrada", "Senoidal", "Triangular"], c: 1, e: "La onda cuadrada se sintetiza al sumar exclusivamente los armónicos impares a la frecuencia fundamental, generándole su característico timbre 'hueco'." }
+            ],
+            "02": [
+                { q: "El intervalo musical más estable después de la octava es la Quinta Justa. ¿A qué proporción equivale?", o: ["3:2", "4:3", "5:4", "2:1"], c: 0, e: "La proporción matemática 3:2 forma la Quinta Justa; es la relación más perfecta tras la octava y funciona como la piedra angular de la estabilidad tonal." },
+                { q: "¿A qué nos referimos cuando hablamos de 'disonancia' en la música?", o: ["A la falta de volumen", "A la tensión generada entre ciertas notas (como el tritono)", "Al sonido con eco", "Al silencio absoluto"], c: 1, e: "La disonancia ocurre cuando las ondas de diferentes notas chocan e interfieren matemáticamente de forma compleja, creando 'batimentos' y fricción acústica." },
+                { q: "¿Qué suele requerir auditivamente un intervalo muy tenso o disonante?", o: ["Resolver hacia un intervalo estable o consonante", "Aumentar aún más su volumen", "Eliminar la nota más grave", "Cambiar a un instrumento de percusión"], c: 0, e: "En la música tonal, la disonancia se utiliza como energía de propulsión; acumula tensión que el oído humano naturalmente exige liberar resolviendo hacia una consonancia." },
+                { q: "El intervalo de Octava representa la proporción exacta de:", o: ["3:2", "1:1", "2:1", "15:8"], c: 2, e: "La octava duplica exactamente la vibración. Una relación 2:1 significa que por cada ciclo de la nota grave, la aguda da exactamente dos oscilaciones completas." },
+                { q: "Un 'Cent' es una unidad de microafinación que divide el semitono en:", o: ["10 partes", "100 partes", "1000 partes", "No sirve para dividir semitonos"], c: 1, e: "El 'cent' es una unidad logarítmica diseñada para extrema precisión en la afinación; exactamente 100 cents conforman un semitono del sistema temperado moderno." },
+                { q: "El intervalo de Tritono divide la octava exactamente por la mitad, lo que genera:", o: ["Mucha estabilidad musical", "Mucha tensión y necesidad de resolución", "Cancelación del sonido", "Un acorde mayor perfecto"], c: 1, e: "El tritono (3 tonos exactos) corta la octava diatónica asimétricamente, provocando el mayor grado de inestabilidad y tensión harmónica de todo nuestro sistema." },
+                { q: "Las proporciones matemáticas muy complejas entre dos frecuencias son procesadas por el oído como:", o: ["Consonancia perfecta", "Sonido inaudible", "Disonancia y fricción", "Sonido puro"], c: 2, e: "Cuando la relación numérica es compleja, los ciclos de ambas ondas tardan mucho en coincidir sincronizadamente, lo que el sistema auditivo procesa como fricción tonal." },
+                { q: "¿Cuál de estos intervalos equivale a un semitono de distancia?", o: ["Segunda menor", "Tercera mayor", "Quinta justa", "Octava"], c: 0, e: "La Segunda menor representa la distancia de un solo semitono (por ejemplo, de Mi a Fa o de Si a Do), siendo el paso adyacente más pequeño del piano." },
+                { q: "En la música tonal clásica, un intervalo de Tritono suele resolver de forma natural hacia:", o: ["Una Cuarta o Quinta", "Una Tercera o Sexta", "El silencio", "Una Octava superior"], c: 1, e: "El tritono encierra tanta tensión que sus dos notas actúan como imanes: o se expanden hacia una sexta diatónica o se contraen resolviendo a una tercera." },
+                { q: "El sistema de 'Temperamento Igual' de 12 notas modifica ligeramente la afinación pura para permitir:", o: ["Tocar en cualquier tonalidad sin que suene muy desafinado", "Que los instrumentos sean más baratos", "Eliminar las frecuencias graves", "Simplificar el ritmo"], c: 0, e: "Al dividir la octava en 12 semitonos de idéntico tamaño, sacrificamos la matemática perfecta (afinando 'mal' por apenas unos cents) a cambio de la libertad total de modulación." }
+            ],
+            "03": [
+                { q: "¿Qué es una escala musical en términos básicos?", o: ["Un acorde de tres notas", "Una secuencia ordenada de notas que define el entorno armónico", "Una nota tocada rápidamente", "El silencio entre compases"], c: 1, e: "Una escala funciona como un mapa genético de distancias (tonos y semitonos) que restringe y organiza la jerarquía de notas permitidas en una canción." },
+                { q: "¿Cuál de los siguientes modos griegos tiene el sonido más brillante (tiene una cuarta aumentada)?", o: ["Locrio", "Dórico", "Lidio", "Frigio"], c: 2, e: "El modo Lidio eleva el cuarto grado de la escala. Al remover la distancia de semitono entre la 3ra y 4ta, se elimina disonancia diatónica generando un sonido extremadamente abierto y brillante." },
+                { q: "El 'Centro Tonal' de una canción se refiere a:", o: ["La nota más aguda que se toca", "El volumen de la canción", "La nota principal que se siente como punto de reposo", "La cantidad de distorsión"], c: 2, e: "El centro tonal, o tónica, actúa como punto de gravedad gravitatorio; es la frecuencia hacia la cual tiende a reposar, concluir o anclarse la melodía y la armonía." },
+                { q: "Cambiar el modo de una canción (por ejemplo, de Jónico a Mixolidio) implica:", o: ["Alterar una o más notas de la escala", "Subir el volumen", "Cambiar el ritmo a uno más rápido", "Añadir más eco"], c: 0, e: "Modificar un solo intervalo clave (como descender el 7mo grado para pasar a Mixolidio) muta de inmediato el 'fenotipo' de la escala y toda su percepción emocional." },
+                { q: "Una escala o tonalidad 'Menor' se distingue principalmente de una mayor por tener:", o: ["Una tercera mayor", "Una tercera menor", "Intervalos solo de quinta", "Falta de nota tónica"], c: 1, e: "La identidad Menor está biológicamente definida por la distancia de un tono y medio (Tercera Menor) entre la nota raíz y su tercer grado estructural." },
+                { q: "¿Cuál es el modo considerado más inestable y tenso debido a que su quinta es disminuida?", o: ["Jónico", "Mixolidio", "Eólico", "Locrio"], c: 3, e: "Al tener un tritono entre su raíz y su quinta (quinta disminuida), el modo Locrio carece del pilar armónico universal de estabilidad (la quinta justa), sintiéndose constantemente tenso." },
+                { q: "La estructura de tonos (T) y semitonos (S) de la escala Mayor natural (Jónica) es:", o: ["T-T-S-T-T-T-S", "S-T-T-S-T-T-T", "T-S-T-S-T-S-T", "Puros tonos enteros"], c: 0, e: "El patrón inalterable de 2 Tonos, 1 Semitono, 3 Tonos, 1 Semitono conforma la fórmula genética fundamental de toda escala Mayor diatónica en el sistema occidental." },
+                { q: "¿Qué diferencia existe entre la escala Jónica (Mayor) y la escala Mixolidia?", o: ["La segunda nota", "La cuarta nota", "La séptima nota (es menor en la Mixolidia)", "La quinta nota"], c: 2, e: "El modo Mixolidio es estructuralmente gemelo de una escala Mayor Jónica, excepto porque su séptima está aplanada un semitono, brindándole un color típico del Blues y el Jazz." },
+                { q: "En el contexto de las escalas, ¿qué significa transponer?", o: ["Acelerar el tempo", "Mover la misma estructura de escala a una nota base diferente", "Borrar notas", "Pausar la música"], c: 1, e: "Transponer es desplazar en bloque toda la estructura geométrica de la melodía o la escala hacia una nueva frecuencia raíz, preservando exactamente las proporciones interválicas originales." },
+                { q: "Los siete modos diatónicos clásicos se generan al:", o: ["Tocar la misma escala mayor empezando desde una nota distinta cada vez", "Cambiar de instrumento", "Añadir notas cromáticas al azar", "Tocar más fuerte"], c: 0, e: "Cada modo se deriva rotando el punto de enfoque de la secuencia diatónica matriz; por ejemplo, usar las teclas blancas del piano (Do Mayor) pero asumiendo Re como el centro gravitacional nos da el modo Dórico." }
+            ],
+            "04": [
+                { q: "Un acorde se forma cuando:", o: ["Se toca una melodía muy rápido", "Se tocan tres o más notas diferentes al mismo tiempo", "Se borran notas de una escala", "Se invierte el volumen"], c: 1, e: "La armonía tonal requiere la información superpuesta simultáneamente de al menos tres voces diferentes (raíz, tercera que define el modo, y quinta que da estabilidad acústica)." },
+                { q: "Una 'Tétrada' o acorde con séptima se diferencia de una tríada simple porque:", o: ["Añade una cuarta nota que generalmente aporta más color o tensión", "Suena más fuerte", "Ocupa tres octavas", "Solo repite la nota base"], c: 0, e: "Las tétradas apilan una tercera adicional por encima de la tríada. Este intervalo de séptima inyecta riqueza, color armónico y un vector direccional a la progresión." },
+                { q: "La tensión de un acorde aumenta mucho si sus notas:", o: ["Están muy separadas", "Están agrupadas a distancia de segundas (un 'cluster')", "Son tocadas con onda senoidal", "Se tocan suavemente"], c: 1, e: "Cuando las frecuencias están separadas apenas por distancias de tono o semitono, las longitudes de onda colisionan caóticamente generando lo que acústicamente se llama interferencia o 'cluster'." },
+                { q: "Un acorde Mayor perfecto está formado por la superposición de:", o: ["3ra menor + 3ra menor", "3ra mayor + 3ra menor", "3ra menor + 3ra mayor", "4ta justa + 4ta justa"], c: 1, e: "La estructura radiante y estable del acorde Mayor resulta de apilar una tercera mayor desde la raíz, y sobre ella una tercera menor (completando una quinta justa entre la raíz y la cima)." },
+                { q: "Los acordes muy disonantes en una composición cumplen la función de:", o: ["Crear necesidad de movimiento o resolución hacia un acorde estable", "Dañar el oído", "Sonar perfectamente afinados", "Pausar la canción"], c: 0, e: "La música se articula como un motor termodinámico: los acordes disonantes aportan inestabilidad armónica que obliga al cerebro a exigir movimiento hacia la relajación o reposo de una consonancia." },
+                { q: "En armonía, ¿qué se conoce como 'Cluster'?", o: ["Un espacio de silencio prolongado", "Un grupo de notas muy juntas (ej. semitonos) tocadas a la vez", "El acorde de cierre", "Una nota muy grave"], c: 1, e: "Un cluster son densos aglomerados de información armónica donde las teclas adyacentes suenan al mismo tiempo, generando extrema densidad textural y tensión." },
+                { q: "Hacer la 'Inversión' de un acorde significa:", o: ["Tocar el acorde al revés en la grabación", "Poner una nota del acorde que no sea la raíz en la nota más grave (el bajo)", "Eliminar la quinta", "Subir los agudos en la mezcla"], c: 1, e: "Invertir un acorde altera dramáticamente su peso gravitacional reordenando sus elementos verticalmente, como por ejemplo tocar las notas Do, Mi y Sol, pero poniendo la nota Mi como el cimiento (bajo)." },
+                { q: "¿Qué tipo de acorde tiene la función más fuerte de resolver o empujar hacia la Tónica?", o: ["El acorde Menor 7", "El acorde Dominante (V7)", "El acorde Disminuido", "El acorde Suspendido"], c: 1, e: "El acorde de Dominante alberga en su interior el poderoso intervalo de tritono. Esta disonancia empuja como un resorte hacia su resolución natural: el acorde de reposo o Tónica (I)." },
+                { q: "El uso de la disonancia en los acordes aporta a la música:", o: ["Menos riqueza de sonido", "Frialdad", "Sensación de tensión y movimiento emocional", "Falta de claridad"], c: 2, e: "Sin disonancia, la música es pasiva. Al igual que la fricción en la física, la disonancia es la herramienta fundamental de ingeniería para generar emociones transitorias de conflicto y avance." },
+                { q: "Un acorde Suspendido (ej. Sus4) se siente inestable porque normalmente omite:", o: ["La nota raíz", "La quinta del acorde", "La tercera del acorde", "La octava"], c: 2, e: "La nota tercera define si la cualidad emocional del acorde es triste (menor) o alegre (mayor). Al omitirla y sustituirla por una cuarta, el acorde queda flotando, en suspenso sin identidad resuelta." }
+            ],
+            "05": [
+                { q: "¿Qué es el 'Pulso' o 'Beat' en la música?", o: ["Un error de afinación", "La unidad básica y constante de tiempo que marca el ritmo", "El acorde más grave", "Una frecuencia inaudible"], c: 1, e: "El pulso actúa como el latido cardíaco isócrono de una canción. Es la base arquitectónica donde se cuantifica, acomoda y mide cada nota a lo largo del flujo cronológico." },
+                { q: "¿A qué llamamos subdivisión rítmica?", o: ["A dividir un tiempo largo en partes más pequeñas y rápidas (ej. negras en corcheas)", "A afinar la batería", "A subir el volumen de a poco", "A insertar silencios largos"], c: 0, e: "Subdividir implica fraccionar algebraicamente el pulso principal en una rejilla interna de pulsos secundarios más veloces, permitiendo mayor información percusiva en el mismo ciclo temporal." },
+                { q: "Una polirritmia de '3 contra 4' consiste en:", o: ["Tocar 3 notas uniformes en el tiempo en que otra parte toca 4 notas uniformes", "Una melodía triste de 3 acordes", "Un compás básico de rock", "Tocar muy rápido"], c: 0, e: "La polirritmia ocurre cuando dos engranes matemáticos diferentes y aparentemente asimétricos coexisten, creando una rica tensión rítmica hasta que sincronizan de nuevo." },
+                { q: "¿Qué indican las siglas BPM en la música?", o: ["Bajos por minuto", "Pulsos por minuto (Beats Per Minute), define la velocidad", "Banda de percusión musical", "Buena producción musical"], c: 1, e: "El Tempo medido en BPM (Beats Per Minute) determina biológicamente cuán rápido late la frecuencia base metabólica de la pista, dictando la velocidad física general de la reproducción." },
+                { q: "¿Qué es el 'Swing' rítmicamente hablando?", o: ["Un error técnico al tocar", "Una forma de tocar corcheas de manera asimétrica y con un groove característico", "Tocar demasiado fuerte", "No usar polirritmias"], c: 1, e: "El swing inyecta 'groove' retrasando milimétricamente la segunda de dos notas basándose en una matriz oculta de tresillos; no es un error, es un estiramiento calculado del tiempo." },
+                { q: "Un compás irregular o de amalgama (como el 7/8) se caracteriza por:", o: ["Tener subdivisiones pares exactas", "Sentirse con un patrón de apoyo asimétrico (ej. 2+2+3)", "Estar compuesto solo de acordes", "Usar solo ondas puras"], c: 1, e: "Al ser matemáticamente imposible de dividir a la mitad de forma par, el ritmo cadencia de forma irregular generando una pulsión asimétrica muy hipnótica." },
+                { q: "¿Qué efecto tiene la síncopa en un ritmo?", o: ["Acentuar tiempos o partes débiles del compás que normalmente no se acentúan", "Borrar los golpes de la batería", "Igualar el volumen de todas las notas", "Reducir el eco"], c: 0, e: "La síncopa subverte las expectativas neurobiológicas acentuando el contratiempo. Al negar el énfasis donde el cerebro lo espera, el impulso motor (el instinto de moverse) se incrementa." },
+                { q: "Si dos músicos tocan simultáneamente ciclos rítmicos de 3 y 4 golpes, volverán a coincidir en el primer golpe después de:", o: ["12 golpes", "7 golpes", "4 golpes", "Nunca"], c: 0, e: "Basado en el Mínimo Común Múltiplo matemático, un ciclo de 3 golpes superpuesto a uno de 4 requiere que el conteo global llegue a 12 divisiones antes de reiniciar en perfecto alineamiento inicial." },
+                { q: "Los compases compuestos (como el 6/8) tienen una subdivisión interna que suele agruparse en:", o: ["Grupos de 2 notas", "Grupos de 3 notas (subdivisión ternaria)", "Grupos de 5 notas", "No se subdividen"], c: 1, e: "A diferencia de un compás de 3/4 que siente sus notas aisladas, un 6/8 tiene un pulso dual; el cerebro humano consolida esos seis tiempos en dos bloques pesados, cada uno formado por un 'tresillo' celular." },
+                { q: "Un patrón rítmico asimétrico y repetitivo suele usarse en estilos modernos para:", o: ["Hacer que el oyente se duerma", "Generar un groove hipnótico y dinámico", "Dificultar la audición de los graves", "Desafinar las guitarras"], c: 1, e: "Romper la cuadrícula típica del 4/4 y mantener un patrón asimétrico obliga al córtex auditivo a recalcular activamente el ciclo rítmico todo el tiempo, atrapando por completo la atención perceptiva." }
+            ],
+            "06": [
+                { q: "¿Cuál es el propósito principal de una 'Modulación' en una canción?", o: ["Afinar los tambores", "Cambiar de una tonalidad a otra para variar el ambiente o la energía", "Terminar la pieza abruptamente", "Mantener el volumen constante"], c: 1, e: "La modulación es la reubicación de nuestro sistema gravitacional armónico. Sirve para renovar de tajo el panorama auditivo o para inyectar una nueva carga de energía progresiva al oyente." },
+                { q: "En la modulación, ¿qué es un acorde pivote?", o: ["Un acorde que pertenece tanto a la tonalidad original como a la nueva tonalidad", "Un efecto de distorsión de guitarra", "El último acorde de la canción", "Un acorde sin tercera"], c: 0, e: "Un acorde pivote opera matemáticamente como una compuerta: al poseer notas idénticas funcionalmente dentro de dos ecosistemas tonales distintos, encubre la transición haciendo la modulación muy elusiva y suave." },
+                { q: "El intercambio modal permite enriquecer una progresión de acordes:", o: ["Usando notas al azar", "Tomando acordes prestados del modo paralelo (ej. estar en Do Mayor y usar uno de Do Menor)", "Apagando los instrumentos armónicos", "Silenciando la melodía"], c: 1, e: "Al tomar momentáneamente paletas sonoras de una dimensión armónica paralela, oscurecemos o aclaramos la pieza incorporando texturas (como acordes menores) sin salir por completo de nuestro centro tonal dominante." },
+                { q: "Musicalmente, subir la tonalidad de un coro medio tono hacia el final suele generar en el oyente:", o: ["Sensación de más energía, elevación o clímax", "Sensación de aburrimiento", "Pérdida de interés", "Silencio total"], c: 0, e: "El salto frecuencial y repentino a una escala más aguda (como el cliché de pop/gospel) incrementa de súbito las frecuencias que percuten el tímpano, desencadenando una respuesta psicoacústica de máxima energía y clímax." },
+                { q: "El uso excesivo y constante de notas cromáticas (ajenas a la escala) tiende a:", o: ["Bajar el volumen general", "Ocultar o destruir la sensación de un centro tonal claro", "Hacer que el mp3 sea más pesado", "Aumentar los bajos"], c: 1, e: "Si empleamos de manera ubicua y aleatoria los 12 peldaños de la octava (el cromatismo atonal), se desintegra la jerarquía y ningún centro tonal puede sostener una gravedad de reposo definida en el oído." },
+                { q: "¿Para qué sirve un acorde de 'Dominante Secundaria'?", o: ["Para apagar el sonido", "Para crear una tensión que resuelve hacia un acorde que no es la Tónica principal", "Para subir el volumen de la batería", "Para mantener todo diatónico"], c: 1, e: "Este método inserta deliberadamente una 'falsa' Dominante (V7) antes de cualquier acorde diatónico, dotando de tracción motora hacia la siguiente armonía como si nos precipitáramos a resolver a una tónica menor pasajera." },
+                { q: "Modular a una tonalidad muy lejana es más suave y menos brusco si:", o: ["Se hace el cambio de golpe sin preparar", "Se utilizan acordes disminuidos, alterados o pivotes para conectar", "Se elimina la pista de ritmo", "Se toca en acústico"], c: 1, e: "Para saltar de dimensiones armónicas drásticas donde casi no hay frecuencias comunes, las reglas teóricas se apoyan en dominantes alteradas o acordes disminuidos simétricos, logrando atenuar la fricción de frecuencias desconectadas." },
+                { q: "¿Qué sucede con la jerarquía de las notas cuando modulas a otra tonalidad?", o: ["El tempo de la canción cambia", "La nota que antes era la Tónica pierde su papel y otra nota pasa a ser el centro de gravedad", "Se modifican los hercios físicos", "No pasa nada"], c: 1, e: "Un evento de modulación significa una reasignación política del ecosistema; la nota que antaño atraía todos los acordes cae, y una nueva estrella (nota) gobierna asumiendo el rol central y dominante en el sistema solar acústico." },
+                { q: "La enarmonía permite que una nota (ej. Sol# y La bemol):", o: ["Suene diferente en un piano", "Sea la misma tecla pero cumpla funciones armónicas diferentes según la tonalidad", "Se borre de la partitura", "Cueste más trabajo tocarla"], c: 1, e: "Aunque en un piano (por su temperamento igual) resuenen a los mismos idénticos hercios físicos, teóricamente Sol sostenido sugiere elevarse hacia la resolución ascendente de La, y La bemol indica bajar gravitacionalmente hacia Sol." },
+                { q: "Una nota 'Pedal', es decir, una nota que se mantiene sonando fija mientras los acordes cambian, sirve para:", o: ["Confundir al cantante", "Crear un punto de anclaje que da unidad mientras la armonía se mueve", "Dar más ganancia al bajo", "Hacer que la canción termine"], c: 1, e: "Un tono pedal (casi siempre ostentado por el bajista) genera una columna fundamental inamovible, que permite transiciones de acordes erráticos y cromatismos violentos que el oyente tolera y comprende gracias a ese eje de simetría firme." }
+            ],
+            "07": [
+                { q: "En la composición, el 'Desarrollo de motivos' consiste en:", o: ["Borrar la idea original si no funciona", "Tomar una pequeña idea melódica o rítmica y transformarla o variarla a lo largo de la obra", "Dejar que la computadora cree algo al azar", "Solo usar acordes sin melodía"], c: 1, e: "La coherencia musical se logra mediante la lógica del desarrollo de motivos, replicando una misma semilla musical base que va sufriendo mutaciones controladas para darle vida estructural y evolutiva a un tema principal continuo." },
+                { q: "La estructura formal (Forma) de una canción (por ejemplo, Estrofa-Coro-Estrofa) es el equivalente a:", o: ["El orden de los pedales de guitarra", "El diseño general o mapa arquitectónico de la obra", "La nota fundamental", "El metrónomo"], c: 1, e: "Así como la arquitectura rige el peso de un edificio, el diseño macro de la forma divide las intenciones energéticas musicales basándose en exposición, tensión y reposo asimétricos a lo largo del tiempo de reproducción general." },
+                { q: "¿Qué técnica de composición consiste en darle la vuelta a los intervalos de una melodía (lo que subía ahora baja)?", o: ["Retrogradación", "Transposición", "Inversión", "Cuantización rítmica"], c: 2, e: "La inversión es un espejo geométrico matemático estricto; cualquier intervalo ascendente de X semitonos se mapea como un salto acústico idéntico pero descendente, conservando el ADN melódico en una topología reflectora." },
+                { q: "Para que una estructura musical funcione de forma equilibrada, suele ser necesario que:", o: ["Exista un buen balance entre los momentos de tensión y los de relajación", "Todas las pistas estén siempre al máximo volumen", "No se usen silencios en ningún momento", "Haya al menos 10 instrumentos"], c: 0, e: "Sin tensión (disonancias o silencios imprevistos), la obra decae en letargo; sin relajación, el cerebro se desborda y se produce fatiga de escucha. Equilibrar esta balanza termodinámica sonora rige una gran obra." },
+                { q: "El proceso de arreglo y composición final requiere integrar de forma lógica:", o: ["Ritmo, armonía, melodía y timbre", "Solo el botón de reproducir", "El formato en el que se exporta", "El equipo de sonido del estudio"], c: 0, e: "Es el empalme definitivo. Si el ritmo contradice a la melodía la canción cojea. El arreglo orquesta un ecosistema armónico donde la rítmica fomenta tensión en sincronía y el timbre exalta la textura específica a desarrollar." },
+                { q: "Tocar una idea melódica empezando desde la última nota hacia la primera se conoce como técnica de:", o: ["Inversión", "Retrogradación", "Compresión", "Temperamento"], c: 1, e: "Invirtiendo la secuencia en la línea del tiempo (leer de derecha a izquierda las notas), la retrogradación recicla elegantemente la idea central dotándola de familiaridad camuflada e inconsciente en la matriz intelectual." },
+                { q: "Si repetimos un ritmo pero duplicamos la duración de sus notas, estamos usando una técnica de:", o: ["Aumentación", "Modulación", "Cromatismo", "Acorde pivote"], c: 0, e: "La aumentación rítmica es una técnica que estira matemáticamente el material; dilata el espectro haciéndolo solemne y pesado (a diferencia de la disminución, que comprime el tiempo dando nerviosismo a la progresión original)." },
+                { q: "Una composición suele perder interés o sentirse estructuralmente débil cuando:", o: ["Hay demasiada consonancia repetitiva y aburrida o exceso de caos sin ninguna lógica", "Se usa la nota Do", "Hay algún tipo de polirritmia", "Se usan modos musicales diferentes al Jónico"], c: 0, e: "El córtex auditivo humano se desvincula emocionalmente frente a la monotonía robótica de la consonancia absoluta constante, tanto como rehuye a la irritación auditiva generada por masas atónicas carentes de todo anclaje racional subyacente." },
+                { q: "Componer con 'diseño dirigido' o técnica implica apoyar la creatividad con:", o: ["Largas pausas", "El conocimiento lógico y la aplicación de las reglas de la teoría musical", "La simple copia de obras ajenas", "La evitación de la armonía"], c: 1, e: "La creación en este nivel abandona el cliché de la mera intuición ciega para operar como ingeniero: se planean las intervenciones armónicas que rigen de la física predeterminada de las notas controlando activamente el estímulo en el que escucha." },
+                { q: "El objetivo final de dominar la teoría musical es ver la música como:", o: ["Magia inexplicable", "Un evento aleatorio que ocurre en la radio", "Un sistema estructurado que puedes entender, modificar y utilizar para componer lógicamente", "Solo una serie de letras y números"], c: 2, e: "El empoderamiento real radica en desmitificar las obras como si fueran trucos de magia, transmutándolas en componentes matemáticos medibles que tu intelecto usa a conveniencia para manipular emociones en tus propias síntesis sonoras y creativas." }
+            ]
+        };
+
+        const userScores = {}; 
+        let currentQuizNode = null;
+        let currentQIndex = 0;
+        let localScore = 0;
+        let isQuestionAnswered = false;
+
+        // DOM Elements for Eval
+        const btnEval = document.getElementById('btn-eval');
+        const btnSimulate = document.getElementById('btn-simulate');
+        const globalStatusEl = document.getElementById('global-status');
+        const globalScoreEl = document.getElementById('global-score');
+        const quizOverlay = document.getElementById('quiz-overlay');
+        const quizTitle = document.getElementById('quiz-node-title');
+        const quizProgress = document.getElementById('quiz-progress');
+        const quizQuestion = document.getElementById('quiz-question');
+        const quizOptions = document.getElementById('quiz-options');
+        const quizFeedback = document.getElementById('quiz-feedback');
+        const quizCurrentScore = document.getElementById('quiz-current-score');
+        const btnQuizNext = document.getElementById('btn-quiz-next');
+        const btnQuizClose = document.getElementById('btn-quiz-close');
+        const globalModal = document.getElementById('global-modal');
+
+        // DOM Elements originally mapped
+        const nodeListEl = document.getElementById('node-list');
+        const titleEl = document.getElementById('current-node-title');
+        const idEl = document.getElementById('current-node-id');
+        const descEl = document.getElementById('current-node-desc');
+        const inyeccionEl = document.getElementById('node-inyeccion');
+        const sintesisEl = document.getElementById('node-sintesis');
+        const canvas = document.getElementById('oscilloscope');
+        const canvasCtx = canvas.getContext('2d');
+        const initOverlay = document.getElementById('init-overlay');
+        const audioControls = document.getElementById('audio-controls');
+        const btnInit = document.getElementById('btn-init-audio');
+        const btnPlay = document.getElementById('btn-play');
+        const freqSlider = document.getElementById('freq-slider');
+        const freqDisplay = document.getElementById('freq-display');
+        const waveformSelect = document.getElementById('waveform');
+        const clockEl = document.getElementById('clock');
+
+        // Clock Update
+        setInterval(() => {
+            const now = new Date();
+            clockEl.innerText = now.toTimeString().split(' ')[0];
+        }, 1000);
+
+        // Render Sidebar
+        function renderSidebar() {
+            nodeListEl.innerHTML = '';
+            genomaMusical.forEach((nodo, index) => {
+                const div = document.createElement('div');
+                div.className = `p-4 border-b border-[#00ff41] border-opacity-30 cursor-pointer transition-colors ${index === currentNodeIndex ? 'node-active font-bold' : 'hover:bg-[#00ff41] hover:bg-opacity-20'}`;
+                div.innerHTML = `<span class="opacity-50 mr-2">MOD_${nodo.id}</span> ${nodo.titulo}`;
+                div.onclick = () => selectNode(index);
+                nodeListEl.appendChild(div);
+            });
+        }
+
+        // Handle Node Selection
+        function selectNode(index) {
+            currentNodeIndex = index;
+            const nodo = genomaMusical[index];
+            
+            // Update UI
+            idEl.innerText = `>_ CARGANDO MÓDULO: MOD_${nodo.id}`;
+            let typingText = nodo.titulo;
+            titleEl.textContent = '';
+            
+            // Clear any existing typing animation to prevent overlapping glitches
+            if (typingInterval) clearInterval(typingInterval);
+            
+            let i = 0;
+            // Clean typing effect using slice and textContent to preserve whitespace
+            typingInterval = setInterval(() => {
+                titleEl.textContent = typingText.slice(0, i + 1);
+                i++;
+                if (i >= typingText.length) clearInterval(typingInterval);
+            }, 30);
+
+            descEl.innerText = nodo.descripcion;
+            
+            // Populate expanded sub-routines
+            inyeccionEl.innerHTML = '';
+            nodo.inyeccion.forEach(item => {
+                inyeccionEl.innerHTML += `<li>${item}</li>`;
+            });
+
+            sintesisEl.innerHTML = '';
+            nodo.sintesis.forEach(item => {
+                sintesisEl.innerHTML += `<li>${item}</li>`;
+            });
+
+            renderSidebar();
+
+            // EVALUATION UI STATE INJECTION
+            if (userScores[nodo.id] !== undefined) {
+                const nodePrecision = Math.round((userScores[nodo.id] / evaluacionData[nodo.id].length) * 100);
+                btnEval.innerHTML = `>_ MÓDULO COMPLETADO [ PUNTUACIÓN: ${nodePrecision}% ]`;
+                btnEval.className = 'flex-1 border border-[#00ff41] bg-[#00ff41] bg-opacity-30 py-3 text-center font-bold opacity-60 cursor-not-allowed';
+                btnEval.disabled = true;
+                btnSimulate.classList.add('hidden');
+            } else {
+                btnEval.innerHTML = `>_ INICIAR EVALUACIÓN DEL MÓDULO`;
+                btnEval.className = 'flex-1 border border-[#00ff41] bg-[#00ff41] bg-opacity-10 py-3 text-center hover:bg-[#00ff41] hover:text-[#050505] transition-colors font-bold cursor-pointer glitch-hover';
+                btnEval.disabled = false;
+                btnSimulate.classList.remove('hidden');
+            }
+
+            // Update Audio Synthesizer params
+            freqSlider.value = nodo.freqConfig.base;
+            waveformSelect.value = nodo.freqConfig.type;
+            updateFrequencyDisplay(nodo.freqConfig.base);
+            
+            if (oscillator) {
+                oscillator.frequency.setValueAtTime(nodo.freqConfig.base, audioContext.currentTime);
+                oscillator.type = nodo.freqConfig.type;
+            }
+        }
+
+        // Audio System Initialization
+        btnInit.addEventListener('click', () => {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 2048;
+            
+            gainNode = audioContext.createGain();
+            gainNode.gain.value = 0; // Muted initially
+            
+            gainNode.connect(analyser);
+            analyser.connect(audioContext.destination);
+
+            initOverlay.classList.add('hidden');
+            audioControls.classList.remove('hidden');
+            audioControls.classList.add('flex');
+            
+            resizeCanvas(); // Set initial canvas dimensions
+            selectNode(0); // Load first node
+            drawOscilloscope(); // Start drawing loop
+        });
+
+        // Audio Play/Stop Toggle
+        btnPlay.addEventListener('click', () => {
+            if (audioContext.state === 'suspended') audioContext.resume();
+
+            if (!isPlaying) {
+                // Start Sound
+                oscillator = audioContext.createOscillator();
+                oscillator.type = waveformSelect.value;
+                oscillator.frequency.setValueAtTime(freqSlider.value, audioContext.currentTime);
+                oscillator.connect(gainNode);
+                oscillator.start();
+                
+                // Attack envelope
+                gainNode.gain.setTargetAtTime(0.5, audioContext.currentTime, 0.05);
+                
+                btnPlay.innerText = "[ PAUSAR SONIDO ]";
+                btnPlay.classList.add('bg-[#00ff41]', 'text-[#050505]');
+                isPlaying = true;
+            } else {
+                // Stop Sound with release envelope to prevent clicking
+                gainNode.gain.setTargetAtTime(0, audioContext.currentTime, 0.05);
+                setTimeout(() => {
+                    if (oscillator) {
+                        oscillator.stop();
+                        oscillator.disconnect();
+                        oscillator = null;
+                    }
+                }, 100);
+                
+                btnPlay.innerText = "[ REPRODUCIR SONIDO ]";
+                btnPlay.classList.remove('bg-[#00ff41]', 'text-[#050505]');
+                isPlaying = false;
+            }
+        });
+
+        // Frequency Control
+        freqSlider.addEventListener('input', (e) => {
+            const val = e.target.value;
+            updateFrequencyDisplay(val);
+            if (oscillator && isPlaying) {
+                oscillator.frequency.setValueAtTime(val, audioContext.currentTime);
+            }
+        });
+
+        // Waveform Control
+        waveformSelect.addEventListener('change', (e) => {
+            if (oscillator && isPlaying) {
+                oscillator.type = e.target.value;
+            }
+        });
+
+        // Algoritmo de Traducción Frecuencia (Hz) -> Nota Musical
+        function getMusicalNote(frequency) {
+            const A4 = 440;
+            const notas = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+            
+            // Distancia en semitonos desde A4
+            const n = 12 * Math.log2(frequency / A4);
+            
+            // Índice de nota MIDI (A4 es 69)
+            const midiNote = Math.round(n) + 69;
+            
+            // Calcular octava y clase de tono
+            const octave = Math.floor(midiNote / 12) - 1;
+            const noteName = notas[midiNote % 12];
+
+            // Cálculo de desviación de afinación en cents
+            const exactFrequency = A4 * Math.pow(2, (midiNote - 69) / 12);
+            const cents = Math.round(1200 * Math.log2(frequency / exactFrequency));
+            const deviation = cents > 0 ? `+${cents}c` : cents < 0 ? `${cents}c` : '';
+
+            return `${noteName}${octave}${deviation}`;
+        }
+
+        function updateFrequencyDisplay(val) {
+            const freq = parseFloat(val);
+            const nota = getMusicalNote(freq);
+            freqDisplay.innerText = `${freq.toFixed(2)} Hz [${nota}]`;
+        }
+
+        // Window resize handler for Canvas
+        function resizeCanvas() {
+            if (canvas && canvas.parentElement) {
+                canvas.width = canvas.clientWidth;
+                canvas.height = canvas.clientHeight;
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Oscilloscope Visualization
+        function drawOscilloscope() {
+            animationId = requestAnimationFrame(drawOscilloscope);
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteTimeDomainData(dataArray);
+
+            canvasCtx.fillStyle = '#050505';
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw grid
+            canvasCtx.lineWidth = 0.5;
+            canvasCtx.strokeStyle = 'rgba(0, 255, 65, 0.2)';
+            canvasCtx.beginPath();
+            for(let i=0; i<canvas.width; i+=40) { canvasCtx.moveTo(i, 0); canvasCtx.lineTo(i, canvas.height); }
+            for(let i=0; i<canvas.height; i+=40) { canvasCtx.moveTo(0, i); canvasCtx.lineTo(canvas.width, i); }
+            canvasCtx.stroke();
+
+            canvasCtx.lineWidth = 2;
+            canvasCtx.strokeStyle = '#00ff41';
+            canvasCtx.beginPath();
+
+            const sliceWidth = canvas.width * 1.0 / bufferLength;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                const v = dataArray[i] / 128.0;
+                const y = v * canvas.height / 2;
+
+                if (i === 0) {
+                    canvasCtx.moveTo(x, y);
+                } else {
+                    canvasCtx.lineTo(x, y);
+                }
+
+                x += sliceWidth;
+            }
+
+            canvasCtx.lineTo(canvas.width, canvas.height / 2);
+            canvasCtx.stroke();
+            
+            // Draw center line
+            canvasCtx.lineWidth = 1;
+            canvasCtx.strokeStyle = 'rgba(0, 255, 65, 0.5)';
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(0, canvas.height/2);
+            canvasCtx.lineTo(canvas.width, canvas.height/2);
+            canvasCtx.stroke();
+        }
+
+        // Initial render
+        renderSidebar();
+        selectNode(0);
+
+        // --- SISTEMA INTERACTIVO DE EVALUACIÓN ---
+        
+        btnSimulate.addEventListener('click', () => {
+            const nodo = genomaMusical[currentNodeIndex];
+            // Simular una puntuación entre 7 y 10 (70% - 100%)
+            const simulatedScore = Math.floor(Math.random() * 4) + 7;
+            userScores[nodo.id] = simulatedScore;
+            
+            selectNode(currentNodeIndex); // Refresca la UI
+            checkGlobalGraduation(); // Checa el estado general
+        });
+
+        btnEval.addEventListener('click', () => {
+            if (btnEval.disabled) return;
+            const nodo = genomaMusical[currentNodeIndex];
+            currentQuizNode = nodo.id;
+            currentQIndex = 0;
+            localScore = 0;
+            
+            quizTitle.innerText = nodo.titulo;
+            quizOverlay.classList.remove('hidden');
+            quizOverlay.classList.add('flex');
+            
+            if (isPlaying) btnPlay.click();
+            
+            renderQuizQuestion();
+        });
+
+        // Botón para salir del cuestionario en cualquier momento
+        btnQuizClose.addEventListener('click', () => {
+            quizOverlay.classList.remove('flex');
+            quizOverlay.classList.add('hidden');
+        });
+
+        function renderQuizQuestion() {
+            isQuestionAnswered = false;
+            const qData = evaluacionData[currentQuizNode][currentQIndex];
+            quizProgress.innerText = `${currentQIndex + 1}/10`;
+            quizQuestion.innerText = qData.q;
+            
+            quizFeedback.classList.add('hidden');
+            quizFeedback.className = 'mt-6 p-4 hidden border border-dashed text-left transition-all duration-300'; // reset classes
+            
+            quizCurrentScore.innerText = `PUNTUACIÓN ACTUAL: ${Math.round((localScore / 10) * 100)}%`;
+            
+            btnQuizNext.classList.add('hidden');
+            btnQuizNext.innerText = "[ CONTINUAR ]";
+            
+            quizOptions.innerHTML = '';
+            qData.o.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left p-4 border border-[#00ff41] border-opacity-30 hover:bg-[#00ff41] hover:bg-opacity-20 transition-all font-mono option-btn flex items-center cursor-pointer';
+                btn.innerHTML = `<span class="opacity-50 mr-4 font-bold border border-[#00ff41] px-2 py-1 shrink-0">[${String.fromCharCode(65 + idx)}]</span> <span>${opt}</span>`;
+                btn.onclick = () => selectQuizOption(idx, btn, qData.c);
+                quizOptions.appendChild(btn);
+            });
+        }
+
+        function selectQuizOption(selectedIndex, btnEl, correctIndex) {
+            if (isQuestionAnswered) return;
+            isQuestionAnswered = true;
+            const qData = evaluacionData[currentQuizNode][currentQIndex];
+            
+            const options = document.querySelectorAll('.option-btn');
+            options.forEach((btn, idx) => {
+                btn.disabled = true;
+                btn.classList.remove('hover:bg-[#00ff41]', 'hover:bg-opacity-20', 'cursor-pointer');
+                btn.classList.add('cursor-not-allowed');
+                
+                if (idx === correctIndex) {
+                    btn.classList.add('bg-[#00ff41]', 'bg-opacity-20', 'border-[#00ff41]', 'text-[#00ff41]');
+                    btn.querySelector('span').classList.add('bg-[#00ff41]', 'text-black');
+                } else if (idx === selectedIndex && selectedIndex !== correctIndex) {
+                    btn.classList.add('bg-red-900', 'bg-opacity-40', 'border-red-500', 'text-red-400', 'line-through');
+                } else {
+                    btn.classList.add('opacity-30');
+                }
+            });
+
+            quizFeedback.classList.remove('hidden');
+            const explanationHTML = `<div class="mt-3 text-sm font-normal font-mono opacity-90 border-t border-current pt-3">>_ Explicación: ${qData.e}</div>`;
+
+            if (selectedIndex === correctIndex) {
+                localScore++;
+                quizFeedback.classList.add('border-[#00ff41]', 'text-[#00ff41]', 'bg-[#00ff41]', 'bg-opacity-10');
+                quizFeedback.innerHTML = `<span class="font-bold uppercase text-lg">¡Respuesta Correcta!</span>${explanationHTML}`;
+            } else {
+                quizFeedback.classList.add('border-red-500', 'text-red-500', 'bg-red-500', 'bg-opacity-10');
+                quizFeedback.innerHTML = `<span class="font-bold uppercase text-lg">Respuesta Incorrecta</span><br><span class="font-bold font-mono opacity-80 mt-1 block">La respuesta correcta era: [${String.fromCharCode(65 + correctIndex)}] ${qData.o[correctIndex]}</span>${explanationHTML}`;
+            }
+            
+            quizCurrentScore.innerText = `PUNTUACIÓN ACTUAL: ${Math.round((localScore / 10) * 100)}%`;
+            btnQuizNext.classList.remove('hidden');
+            
+            if (currentQIndex === evaluacionData[currentQuizNode].length - 1) {
+                btnQuizNext.innerText = "[ FINALIZAR MÓDULO ]";
+                btnQuizNext.classList.add('animate-pulse');
+            }
+        }
+
+        btnQuizNext.addEventListener('click', () => {
+            if (currentQIndex < evaluacionData[currentQuizNode].length - 1) {
+                currentQIndex++;
+                renderQuizQuestion();
+            } else {
+                finishEvaluation();
+            }
+        });
+
+        function finishEvaluation() {
+            userScores[currentQuizNode] = localScore;
+            quizOverlay.classList.remove('flex');
+            quizOverlay.classList.add('hidden');
+            btnQuizNext.classList.remove('animate-pulse');
+            
+            selectNode(currentNodeIndex); // Refresh UI to update the eval button
+            checkGlobalGraduation();
+        }
+
+        // --- SISTEMA DE METABOLISMO DE GRADUACIÓN ---
+        
+        function showGlobalModal(title, desc, isSuccess) {
+            const modalTitle = document.getElementById('modal-title');
+            const modalDesc = document.getElementById('modal-desc');
+            const modalBox = globalModal.querySelector('.panel-border');
+            const closeBtn = document.getElementById('btn-close-modal');
+            
+            modalTitle.innerText = title;
+            modalDesc.innerText = desc;
+            
+            if(isSuccess) {
+                modalTitle.className = "text-3xl font-bold mb-4 text-[#00ff41] drop-shadow-[0_0_12px_rgba(0,255,65,0.8)]";
+                modalBox.style.borderColor = "#00ff41";
+                modalBox.style.boxShadow = "inset 0 0 20px rgba(0, 255, 65, 0.2)";
+                closeBtn.className = "border border-[#00ff41] px-8 py-3 bg-[#00ff41] text-black font-bold w-full hover:bg-transparent hover:text-[#00ff41] transition-colors cursor-pointer";
+            } else {
+                modalTitle.className = "text-3xl font-bold mb-4 text-red-500 drop-shadow-[0_0_12px_rgba(255,0,0,0.8)]";
+                modalBox.style.borderColor = "#ef4444";
+                modalBox.style.boxShadow = "inset 0 0 20px rgba(239, 68, 68, 0.2)";
+                closeBtn.className = "border border-red-500 px-8 py-3 bg-red-500 text-black font-bold w-full hover:bg-transparent hover:text-red-500 transition-colors cursor-pointer";
+            }
+            
+            globalModal.classList.remove('hidden');
+            globalModal.classList.add('flex');
+        }
+
+        document.getElementById('btn-close-modal').addEventListener('click', () => {
+            globalModal.classList.add('hidden');
+            globalModal.classList.remove('flex');
+        });
+
+        function checkGlobalGraduation() {
+            const nodes = Object.keys(evaluacionData);
+            let totalScore = 0;
+            let nodesEvaluated = 0;
+            
+            nodes.forEach(nodeId => {
+                if (userScores[nodeId] !== undefined) {
+                    totalScore += userScores[nodeId];
+                    nodesEvaluated++;
+                }
+            });
+
+            const maxPossibleScore = nodes.length * 10;
+            const globalPercentage = Math.round((totalScore / maxPossibleScore) * 100);
+            
+            globalScoreEl.innerText = `${globalPercentage}%`;
+            
+            if (nodesEvaluated === nodes.length) {
+                if (globalPercentage >= 80) {
+                    globalStatusEl.innerText = "APROBADO: MÚSICO AVANZADO";
+                    globalStatusEl.className = "text-[#00ff41] font-bold uppercase drop-shadow-[0_0_10px_rgba(0,255,65,0.8)]";
+                    showGlobalModal(
+                        "CURSO COMPLETADO CON ÉXITO.", 
+                        `Puntuación Global: ${globalPercentage}%\n\nHas demostrado un excelente dominio de los fundamentos teóricos y acústicos musicales. Estás listo para aplicar este conocimiento en tus composiciones.`, 
+                        true
+                    );
+                } else {
+                    globalStatusEl.innerText = "RESULTADO INSUFICIENTE";
+                    globalStatusEl.className = "text-red-500 font-bold uppercase drop-shadow-[0_0_10px_rgba(255,0,0,0.8)] animate-pulse";
+                    showGlobalModal(
+                        "PUNTUACIÓN INSUFICIENTE.", 
+                        `Puntuación Global: ${globalPercentage}% (Se requiere un 80%)\n\nTu puntuación es baja para completar el nivel. Te sugerimos repasar la teoría de los módulos en los que tuviste menor desempeño.`, 
+                        false
+                    );
+                }
+            } else {
+                globalStatusEl.innerText = `EVALUANDO (${nodesEvaluated}/${nodes.length})`;
+                globalStatusEl.classList.remove('animate-pulse');
+            }
+        }
+    </script>
+</body>
+</html>
